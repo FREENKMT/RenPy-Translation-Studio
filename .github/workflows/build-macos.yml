@@ -1,0 +1,59 @@
+name: macOS Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install dependencies
+        run: brew install cmake wxwidgets freetype dylibbundler
+
+      - name: Build and test application
+        run: bash build-macos.sh
+
+      - name: Bundle dependencies
+        run: |
+          APP="build/macos/RenPyTranslationStudio.app"
+
+          dylibbundler -od -b \
+            -x "$APP/Contents/MacOS/RenPyTranslationStudio" \
+            -d "$APP/Contents/Frameworks/" \
+            -p "@executable_path/../Frameworks/"
+
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+
+      - name: Package application
+        run: |
+          mkdir -p dist
+
+          ditto -c -k --keepParent \
+            build/macos/RenPyTranslationStudio.app \
+            dist/RenPyTranslationStudio-macOS-${{ matrix.arch }}.zip
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@v7
+        with:
+          name: RenPyTranslationStudio-macOS-${{ matrix.arch }}
+          path: dist/*.zip
+          if-no-files-found: error
